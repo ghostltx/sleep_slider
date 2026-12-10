@@ -45,6 +45,7 @@ ID_TRAY_LOCK = 2103
 ID_TRAY_EXIT = 2104
 ID_TRAY_SCALE_HALF = 2105
 ID_TRAY_SCALE_FULL = 2106
+ID_TRAY_DOCK_CLOCK = 2107
 
 ERROR_ALREADY_EXISTS = 183
 EVENT_MODIFY_STATE = 0x0002
@@ -309,10 +310,12 @@ class IntegratedSlider(core.AlphaSleepSlider):
         menu = core.user32.CreatePopupMenu()
         toggle_flags = core.MF_STRING | (core.MF_CHECKED if self.user_visible else 0)
         lock_flags = core.MF_STRING | (core.MF_CHECKED if self.locked else 0)
+        dock_flags = core.MF_STRING | (core.MF_CHECKED if self.dock_to_clock else 0)
         half_flags = core.MF_STRING | (core.MF_CHECKED if core.UI_SCALE < 0.75 else 0)
         full_flags = core.MF_STRING | (core.MF_CHECKED if core.UI_SCALE >= 0.75 else 0)
         core.user32.AppendMenuW(menu, toggle_flags, ID_TRAY_TOGGLE, "显示桌面睡眠开关")
         core.user32.AppendMenuW(menu, lock_flags, ID_TRAY_LOCK, "锁定位置")
+        core.user32.AppendMenuW(menu, dock_flags, ID_TRAY_DOCK_CLOCK, "嵌入任务栏时间区域")
         core.user32.AppendMenuW(menu, half_flags, ID_TRAY_SCALE_HALF, "0.5倍")
         core.user32.AppendMenuW(menu, full_flags, ID_TRAY_SCALE_FULL, "1倍")
         core.user32.AppendMenuW(menu, core.MF_SEPARATOR, 0, None)
@@ -364,6 +367,14 @@ class IntegratedSlider(core.AlphaSleepSlider):
             self.draw()
             self.save_position()
             self.emit("locked", self.locked)
+        elif command == ID_TRAY_DOCK_CLOCK:
+            self.dock_to_clock = not self.dock_to_clock
+            if self.dock_to_clock:
+                self.locked = True
+                self.sync_dock_position(force=True)
+            self.draw()
+            self.save_position()
+            self.emit("dock_to_clock", self.dock_to_clock)
         elif command == ID_TRAY_SCALE_HALF:
             self.set_ui_scale(0.5)
         elif command == ID_TRAY_SCALE_FULL:

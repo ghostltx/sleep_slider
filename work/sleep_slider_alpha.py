@@ -35,14 +35,16 @@ AURA_BLUR = 1.9 * UI_SCALE
 SHADOW_BLUR = 1.1 * UI_SCALE
 COUNTDOWN_GAP = max(1, round(4 * UI_SCALE))
 RENDER_SCALE = 8
-COUNTDOWN_SECONDS = 5.0
+COUNTDOWN_SECONDS = 3.0
 TRIGGER_PROGRESS = 0.88
+DOUBLE_CTRL_INTERVAL = 0.45
 FRAME_INTERVAL_MS = 16
 SPRING_DURATION_MS = 130
 # A new computer may have a different resolution or taskbar placement.  When
 # no settings file exists, create() falls back to the local taskbar geometry.
 DEFAULT_POSITION = None
 DEFAULT_LOCKED = True
+DEFAULT_DOCK_TO_CLOCK = True
 SETTINGS_FILE = (Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local"))
                  / "SleepSlider" / "settings.json")
 
@@ -109,6 +111,7 @@ AC_SRC_OVER = 0
 AC_SRC_ALPHA = 1
 DIB_RGB_COLORS = 0
 BI_RGB = 0
+VK_RCONTROL = 0xA3
 VK_SPACE = 0x20
 WM_DESTROY = 0x0002
 WM_MOUSEMOVE = 0x0200
@@ -202,6 +205,11 @@ def configure_api() -> None:
     """Declare pointer-sized Win32 signatures; default ctypes integers truncate HWNDs."""
     user32.FindWindowW.argtypes = (wintypes.LPCWSTR, wintypes.LPCWSTR)
     user32.FindWindowW.restype = wintypes.HWND
+    user32.FindWindowExW.argtypes = (wintypes.HWND, wintypes.HWND,
+                                     wintypes.LPCWSTR, wintypes.LPCWSTR)
+    user32.FindWindowExW.restype = wintypes.HWND
+    user32.IsWindowVisible.argtypes = (wintypes.HWND,)
+    user32.IsWindowVisible.restype = wintypes.BOOL
     user32.GetWindowRect.argtypes = (wintypes.HWND, ctypes.POINTER(RECT))
     user32.GetWindowRect.restype = wintypes.BOOL
     user32.GetForegroundWindow.argtypes = ()
@@ -281,6 +289,58 @@ def taskbar_rect() -> RECT | None:
     return rect if hwnd and user32.GetWindowRect(hwnd, ctypes.byref(rect)) else None
 
 
+def window_dpi(hwnd: int) -> int:
+    try:
+        dpi = int(user32.GetDpiForWindow(hwnd))
+        if dpi > 0:
+            return dpi
+    except Exception:
+        pass
+    return 96
+
+
+def find_descendant_window(parent: int, class_name: str) -> int:
+    """Depth-first search for a child window matching class_name."""
+    child = user32.FindWindowExW(parent, None, class_name, None)
+    if child:
+        return int(child)
+    sub = user32.FindWindowExW(parent, None, None, None)
+    while sub:
+        found = find_descendant_window(int(sub), class_name)
+        if found:
+            return found
+        sub = user32.FindWindowExW(parent, sub, None, None)
+    return 0
+
+
+def taskbar_clock_rect(taskbar_hwnd: int) -> RECT | None:
+    """Locate the taskbar clock area (TrayClockWClass or TrayNotifyWnd fallback)."""
+    if not taskbar_hwnd:
+        return None
+    clock_hwnd = find_descendant_window(taskbar_hwnd, "TrayClockWClass")
+    if clock_hwnd:
+        rect = RECT()
+        if user32.GetWindowRect(clock_hwnd, ctypes.byref(rect)):
+            if rect.right - rect.left >= 40 and rect.bottom - rect.top >= 20:
+                return rect
+    tray_notify = find_descendant_window(taskbar_hwnd, "TrayNotifyWnd")
+    if tray_notify:
+        notify_rect = RECT()
+        if user32.GetWindowRect(tray_notify, ctypes.byref(notify_rect)):
+            if notify_rect.right - notify_rect.left >= 40 and notify_rect.bottom - notify_rect.top >= 20:
+                # Estimate the clock column at the right side of TrayNotifyWnd.
+                scale = window_dpi(taskbar_hwnd) / 96.0
+                est_width = min(notify_rect.right - notify_rect.left, round(108 * scale))
+                est = RECT(
+                    notify_rect.right - est_width,
+                    notify_rect.top,
+                    notify_rect.right,
+                    notify_rect.bottom,
+                )
+                return est
+    return None
+
+
 def low_word_signed(value: int) -> int:
     return ctypes.c_short(value & 0xFFFF).value
 
@@ -318,6 +378,7 @@ class AlphaSleepSlider:
         self.hwnd = 0
         self.progress = 0.0
         self.locked = bool(settings.get("locked", DEFAULT_LOCKED))
+        self.dock_to_clock = bool(settings.get("dock_to_clock", DEFAULT_DOCK_TO_CLOCK))
         saved_x = settings.get("x")
         saved_y = settings.get("y")
         if isinstance(saved_x, int) and isinstance(saved_y, int):
@@ -332,16 +393,60 @@ class AlphaSleepSlider:
         self.spring_started: float | None = None
         self.countdown_started: float | None = None
         self.space_was_down = False
+        self.ctrl_was_down = self.ctrl_is_down()
+        self.last_ctrl_tap: float | None = None
         # Explorer's taskbar is itself topmost.  Keep a light-weight watchdog
         # because clicking it may raise it above an unrelated tool window.
         self.last_topmost_enforce = 0.0
+        self.last_dock_sync = 0.0
         self.taskbar_hwnd = 0
         self.hidden_for_fullscreen = False
+
+    def clock_dock_position(self) -> tuple[int, int] | None:
+        """Compute (x, y) aligned to the left of the taskbar date & level with the time row."""
+        if not self.taskbar_hwnd:
+            self.taskbar_hwnd = user32.FindWindowW("Shell_TrayWnd", None)
+        clock = taskbar_clock_rect(self.taskbar_hwnd)
+        if clock is None:
+            return None
+        dpi_scale = window_dpi(self.taskbar_hwnd) / 96.0
+        # Left-align with the date line (which starts near clock.left + small inner padding),
+        # and vertically align with the top/time row inside the 2-line taskbar clock.
+        track_left_inset = TRACK_LEFT
+        date_left = clock.left + round(4 * dpi_scale)
+        x = date_left - track_left_inset
+        clock_height = clock.bottom - clock.top
+        time_row_center_y = clock.top + round(clock_height * 0.30)
+        track_center_offset = TRACK_TOP + TRACK_HEIGHT / 2
+        y = round(time_row_center_y - track_center_offset)
+        return (x, y)
+
+    def sync_dock_position(self, force: bool = False) -> None:
+        if not self.dock_to_clock or self.dragging_window or not self.hwnd:
+            return
+        now = time.monotonic()
+        if not force and now - self.last_dock_sync < 0.5:
+            return
+        self.last_dock_sync = now
+        target = self.clock_dock_position()
+        if target is None:
+            return
+        rect = RECT()
+        if user32.GetWindowRect(self.hwnd, ctypes.byref(rect)):
+            if rect.left == target[0] and rect.top == target[1]:
+                return
+        user32.SetWindowPos(
+            self.hwnd, None, target[0], target[1], 0, 0,
+            SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+        )
 
     def create(self) -> None:
         rect = taskbar_rect()
         self.taskbar_hwnd = user32.FindWindowW("Shell_TrayWnd", None)
-        if self.saved_position is not None:
+        docked = self.clock_dock_position() if self.dock_to_clock else None
+        if docked is not None:
+            x, y = docked
+        elif self.saved_position is not None:
             x, y = self.saved_position
         elif rect:
             x = rect.left + (rect.right - rect.left - PANEL_WIDTH) // 2
@@ -379,6 +484,7 @@ class AlphaSleepSlider:
             "y": int(rect.top),
             "scale": float(UI_SCALE),
             "locked": bool(self.locked),
+            "dock_to_clock": bool(self.dock_to_clock),
         })
 
     def ensure_above_taskbar(self) -> None:
@@ -405,6 +511,8 @@ class AlphaSleepSlider:
                 self.hwnd, None, new_x, new_y, PANEL_WIDTH, PANEL_HEIGHT,
                 SWP_NOZORDER | SWP_NOACTIVATE,
             )
+            if self.dock_to_clock:
+                self.sync_dock_position(force=True)
             self.draw()
             self.save_position()
         return applied
@@ -466,6 +574,24 @@ class AlphaSleepSlider:
     @staticmethod
     def space_is_down() -> bool:
         return bool(user32.GetAsyncKeyState(VK_SPACE) & 0x8000)
+
+    @staticmethod
+    def ctrl_is_down() -> bool:
+        return bool(user32.GetAsyncKeyState(VK_RCONTROL) & 0x8000)
+
+    def check_double_ctrl(self) -> bool:
+        """Detect two quick Right-Ctrl taps while idle to start the countdown."""
+        ctrl_down = self.ctrl_is_down()
+        triggered = False
+        if ctrl_down and not self.ctrl_was_down:
+            now = time.monotonic()
+            if self.last_ctrl_tap is not None and (now - self.last_ctrl_tap) <= DOUBLE_CTRL_INTERVAL:
+                self.last_ctrl_tap = None
+                triggered = True
+            else:
+                self.last_ctrl_tap = now
+        self.ctrl_was_down = ctrl_down
+        return triggered
 
     def thumb_center(self) -> float:
         radius = TRACK_HEIGHT / 2
@@ -539,6 +665,7 @@ class AlphaSleepSlider:
             new_y = cursor.y - self.window_offset[1]
             user32.SetWindowPos(self.hwnd, None, new_x, new_y, 0, 0,
                                 SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE)
+            self.dock_to_clock = False
             self.user_positioned = True
 
     def on_release(self, x: int, y: int) -> None:
@@ -574,8 +701,11 @@ class AlphaSleepSlider:
     def tick(self) -> None:
         self.sync_fullscreen_visibility()
         if not self.hidden_for_fullscreen:
+            self.sync_dock_position()
             self.ensure_above_taskbar()
         if self.countdown_started is not None:
+            self.last_ctrl_tap = None
+            self.ctrl_was_down = self.ctrl_is_down()
             space_down = self.space_is_down()
             if space_down and not self.space_was_down:
                 self.cancel_countdown()
@@ -590,6 +720,11 @@ class AlphaSleepSlider:
                     ctypes.windll.powrprof.SetSuspendState(False, True, False)
                 return
             self.draw(countdown_frac=elapsed / COUNTDOWN_SECONDS)
+            return
+        if not self.dragging_thumb and not self.dragging_window and self.check_double_ctrl():
+            self.spring_started = None
+            self.progress = 1.0
+            self.begin_countdown()
             return
         if self.spring_started is None:
             return
