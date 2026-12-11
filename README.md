@@ -2,7 +2,7 @@
 
 一个原生 Windows 贴边睡眠开关：滑块拖到右侧后进入 3 秒倒计时，倒计时期间按空格键即可取消。
 
-当前版本：`v1.4.0`
+当前版本：`v1.4.1`
 
 ## 功能
 
@@ -17,11 +17,12 @@
 - 自动记录上次位置、缩放档位和锁定状态；下次启动会恢复上次设置。
 - 配置按电脑和 Windows 用户分别保存，不会把一台电脑的位置带到另一台电脑。
 - 单实例保护，重复启动不会创建多个浮层。
+- 不抢其他程序的托盘菜单：只有任务栏本身重绘盖住开关时才会重新置顶，其他程序/系统托盘的弹出菜单始终在开关之上，不会被压到下层。
 - 使用透明绿色滑动开关作为 EXE 与托盘图标。
 
 ## 运行
 
-直接运行 Release 中的 `sleep_slider-v1.4.0-windows-x64.exe`（或解压便携包 `sleep_slider-v1.4.0-windows-x64-portable.zip` 后运行其中的 `sleep_slider_win11_native.exe`）。程序没有主界面窗口，启动后会默认嵌入在任务栏右下角日期上方、时间左侧，并在通知区域驻留。
+直接运行 Release 中的 `sleep_slider-v1.4.1-windows-x64.exe`（或解压便携包 `sleep_slider-v1.4.1-windows-x64-portable.zip` 后运行其中的 `sleep_slider_win11_native.exe`）。程序没有主界面窗口，启动后会默认嵌入在任务栏右下角日期上方、时间左侧，并在通知区域驻留。
 
 右键浮层或托盘图标可以：
 
@@ -41,8 +42,8 @@
 
 ## 下载
 
-- [下载 v1.4.0 Windows 单文件 EXE](https://github.com/ghostltx/sleep_slider/releases/download/v1.4.0/sleep_slider-v1.4.0-windows-x64.exe)
-- [下载 v1.4.0 Windows 便携版 ZIP](https://github.com/ghostltx/sleep_slider/releases/download/v1.4.0/sleep_slider-v1.4.0-windows-x64-portable.zip)
+- [下载 v1.4.1 Windows 单文件 EXE](https://github.com/ghostltx/sleep_slider/releases/download/v1.4.1/sleep_slider-v1.4.1-windows-x64.exe)
+- [下载 v1.4.1 Windows 便携版 ZIP](https://github.com/ghostltx/sleep_slider/releases/download/v1.4.1/sleep_slider-v1.4.1-windows-x64-portable.zip)
 - [查看所有版本](https://github.com/ghostltx/sleep_slider/releases)
 
 ## 从源码构建

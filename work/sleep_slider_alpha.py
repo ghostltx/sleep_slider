@@ -168,6 +168,15 @@ ID_LOCK = 1000
 ID_CLOSE = 1001
 SEPARATOR = "sep"
 MONITOR_DEFAULTTONEAREST = 2
+GA_ROOT = 2
+GW_HWNDPREV = 3
+# Only the taskbar bar itself is allowed to repaint above the control.  Its
+# flyouts (quick settings, tray overflow) and other applications' tray menus are
+# topmost popups too and must keep their z-order.
+TASKBAR_CLASSES = (
+    "Shell_TrayWnd",
+    "Shell_SecondaryTrayWnd",
+)
 
 
 class POINT(ctypes.Structure):
@@ -335,6 +344,12 @@ def configure_api() -> None:
     user32.TranslateMessage.restype = wintypes.BOOL
     user32.DispatchMessageW.argtypes = (ctypes.POINTER(MSG),)
     user32.DispatchMessageW.restype = LRESULT
+    user32.GetWindow.argtypes = (wintypes.HWND, wintypes.UINT)
+    user32.GetWindow.restype = wintypes.HWND
+    user32.GetAncestor.argtypes = (wintypes.HWND, wintypes.UINT)
+    user32.GetAncestor.restype = wintypes.HWND
+    user32.WindowFromPoint.argtypes = (POINT,)
+    user32.WindowFromPoint.restype = wintypes.HWND
     user32.LoadCursorW.argtypes = (wintypes.HINSTANCE, ctypes.c_void_p)
     user32.LoadCursorW.restype = wintypes.HANDLE
 
@@ -782,12 +797,63 @@ class AlphaSleepSlider:
             "dock_to_clock": bool(self.dock_to_clock),
         })
 
+    def _owned_by_taskbar(self, hwnd: int) -> bool:
+        """True only for the taskbar bar itself, not for its flyout popups."""
+        if not hwnd:
+            return False
+        if self.taskbar_hwnd and hwnd == self.taskbar_hwnd:
+            return True
+        buffer = ctypes.create_unicode_buffer(64)
+        if user32.GetClassNameW(hwnd, buffer, 64):
+            return buffer.value in TASKBAR_CLASSES
+        return False
+
+    def _overlaps_control(self, hwnd: int) -> bool:
+        """True when that window actually covers part of the control."""
+        other = RECT()
+        mine = RECT()
+        if not user32.GetWindowRect(hwnd, ctypes.byref(other)):
+            return False
+        if not user32.GetWindowRect(self.hwnd, ctypes.byref(mine)):
+            return False
+        return (other.left < mine.right and other.right > mine.left
+                and other.top < mine.bottom and other.bottom > mine.top)
+
+    def _taskbar_is_above(self) -> bool:
+        """True when only the taskbar (nothing foreign) is stacked above us.
+
+        Open tray menus from other applications are topmost popups as well, and
+        they usually reach down to the taskbar edge, so they overlap the control.
+        Re-asserting HWND_TOPMOST while such a menu is open shoved the menu below
+        the slider and made it look cut off.  Therefore the watchdog only fires
+        when the taskbar is what is covering us.
+        """
+        taskbar_above = False
+        previous = user32.GetWindow(self.hwnd, GW_HWNDPREV)
+        while previous:
+            if user32.IsWindowVisible(previous):
+                if self._owned_by_taskbar(previous):
+                    taskbar_above = True
+                elif self._overlaps_control(previous):
+                    return False
+            previous = user32.GetWindow(previous, GW_HWNDPREV)
+        return taskbar_above
+
     def ensure_above_taskbar(self) -> None:
-        """Restore topmost z-order without moving the control or stealing focus."""
+        """Restore topmost z-order without moving the control or stealing focus.
+
+        Explorer repaints its taskbar surface above layered tool windows, so the
+        control has to re-assert the topmost band every now and then.  Doing that
+        unconditionally also pushed every open tray menu of other applications
+        below the control (they looked clipped), so the re-assert is skipped
+        whenever anything but the taskbar is covering us.
+        """
         now = time.monotonic()
         if now - self.last_topmost_enforce < 0.25:
             return
         self.last_topmost_enforce = now
+        if not self._taskbar_is_above():
+            return
         user32.SetWindowPos(self.hwnd, HWND_TOPMOST, 0, 0, 0, 0,
                             SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE)
 
