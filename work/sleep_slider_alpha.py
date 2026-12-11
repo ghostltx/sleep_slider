@@ -38,6 +38,9 @@ BASE_COUNTDOWN_GAP = 4
 
 UI_SCALE = 0.5
 DPI_SCALE = 1.0
+MIN_UI_SCALE = 0.3
+MAX_UI_SCALE = 2.0
+UI_SCALE_STEP = 0.1
 PANEL_WIDTH = round(BASE_PANEL_WIDTH * UI_SCALE)
 PANEL_HEIGHT = round(BASE_PANEL_HEIGHT * UI_SCALE)
 TRACK_LEFT = round(BASE_TRACK_LEFT * UI_SCALE)
@@ -68,13 +71,24 @@ SETTINGS_FILE = (Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "
                  / "SleepSlider" / "settings.json")
 
 
+def normalize_ui_scale(value: float) -> float:
+    """Clamp the size factor and snap it to the 10% grid used by the slider."""
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        number = UI_SCALE
+    number = max(MIN_UI_SCALE, min(MAX_UI_SCALE, number))
+    steps = round(number / UI_SCALE_STEP)
+    return round(steps * UI_SCALE_STEP, 2)
+
+
 def apply_metrics(ui_scale: float, dpi_scale: float) -> None:
-    """Rebuild every pixel metric from the size option and the monitor DPI."""
+    """Rebuild every pixel metric from the size factor and the monitor DPI."""
     global UI_SCALE, DPI_SCALE, PANEL_WIDTH, PANEL_HEIGHT
     global TRACK_LEFT, TRACK_WIDTH, TRACK_HEIGHT, TRACK_TOP, BAR_HEIGHT
     global THUMB_INSET, AURA_EXPAND, AURA_TOP_GAP, AURA_BOTTOM_GAP
     global AURA_TRACK_BOTTOM, AURA_BLUR, SHADOW_BLUR, COUNTDOWN_GAP
-    UI_SCALE = 0.5 if float(ui_scale) < 0.75 else 1.0
+    UI_SCALE = normalize_ui_scale(ui_scale)
     DPI_SCALE = max(0.5, min(4.0, float(dpi_scale)))
     s = UI_SCALE * DPI_SCALE
     PANEL_WIDTH = max(6, round(BASE_PANEL_WIDTH * s))

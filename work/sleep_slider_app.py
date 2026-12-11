@@ -43,9 +43,8 @@ NOTIFYICON_VERSION_4 = 4
 ID_TRAY_TOGGLE = 2102
 ID_TRAY_LOCK = 2103
 ID_TRAY_EXIT = 2104
-ID_TRAY_SCALE_HALF = 2105
-ID_TRAY_SCALE_FULL = 2106
 ID_TRAY_DOCK_CLOCK = 2107
+ID_TRAY_SETTINGS = 2108
 
 ERROR_ALREADY_EXISTS = 183
 EVENT_MODIFY_STATE = 0x0002
@@ -186,6 +185,7 @@ class IntegratedSlider(core.AlphaSleepSlider):
         self.tray_data: NOTIFYICONDATAW | None = None
         self.tray_hicon = 0
         self.menu_open = False
+        self.settings_window = None
         self.shutting_down = False
         self.cancelled_until = 0.0
         self.last_reported_status = ""
@@ -312,9 +312,8 @@ class IntegratedSlider(core.AlphaSleepSlider):
             ("显示桌面睡眠开关", ID_TRAY_TOGGLE, self.user_visible),
             ("锁定位置", ID_TRAY_LOCK, self.locked),
             ("嵌入任务栏时间区域", ID_TRAY_DOCK_CLOCK, self.dock_to_clock),
-            ("0.5倍", ID_TRAY_SCALE_HALF, core.UI_SCALE < 0.75),
-            ("1倍", ID_TRAY_SCALE_FULL, core.UI_SCALE >= 0.75),
             (core.SEPARATOR,),
+            ("设置…", ID_TRAY_SETTINGS, False),
             ("退出程序", ID_TRAY_EXIT, False),
         ]
 
@@ -357,16 +356,45 @@ class IntegratedSlider(core.AlphaSleepSlider):
 
     def on_menu_command(self, command: int) -> None:
         if command == ID_TRAY_TOGGLE:
-            self.user_visible = not self.user_visible
+            self.apply_setting("visible", not self.user_visible)
+        elif command == ID_TRAY_LOCK:
+            self.apply_setting("locked", not self.locked)
+        elif command == ID_TRAY_DOCK_CLOCK:
+            self.apply_setting("dock_to_clock", not self.dock_to_clock)
+        elif command == ID_TRAY_SETTINGS:
+            self.open_settings()
+        elif command == ID_TRAY_EXIT:
+            self.shutdown()
+
+    # --- settings window bridge --------------------------------------------
+    def open_settings(self) -> None:
+        from sleep_slider_settings import SettingsWindow
+
+        if self.settings_window is None:
+            self.settings_window = SettingsWindow(self)
+        self.settings_window.show()
+
+    def settings_state(self) -> dict:
+        return {
+            "visible": self.user_visible,
+            "locked": self.locked,
+            "dock_to_clock": self.dock_to_clock,
+            "scale": core.UI_SCALE,
+        }
+
+    def apply_setting(self, key: str, value) -> None:
+        """Single entry point used by both the popup menu and the settings window."""
+        if key == "visible":
+            self.user_visible = bool(value)
             self.sync_fullscreen_visibility()
             self.emit("overlay_visible", self.user_visible)
-        elif command == ID_TRAY_LOCK:
-            self.locked = not self.locked
+        elif key == "locked":
+            self.locked = bool(value)
             self.draw()
             self.save_position()
             self.emit("locked", self.locked)
-        elif command == ID_TRAY_DOCK_CLOCK:
-            self.dock_to_clock = not self.dock_to_clock
+        elif key == "dock_to_clock":
+            self.dock_to_clock = bool(value)
             if self.dock_to_clock:
                 self.locked = True
                 self.sync_dpi(force=True)
@@ -374,12 +402,11 @@ class IntegratedSlider(core.AlphaSleepSlider):
             self.draw()
             self.save_position()
             self.emit("dock_to_clock", self.dock_to_clock)
-        elif command == ID_TRAY_SCALE_HALF:
-            self.set_ui_scale(0.5)
-        elif command == ID_TRAY_SCALE_FULL:
-            self.set_ui_scale(1.0)
-        elif command == ID_TRAY_EXIT:
-            self.shutdown()
+        elif key == "scale":
+            self.set_ui_scale(float(value))
+
+    def request_exit(self) -> None:
+        self.shutdown()
 
     def show_menu(self) -> None:
         if self.countdown_started is None:
@@ -389,6 +416,9 @@ class IntegratedSlider(core.AlphaSleepSlider):
         if self.shutting_down:
             return
         self.shutting_down = True
+        if self.settings_window is not None:
+            self.settings_window.destroy()
+            self.settings_window = None
         self.remove_tray_icon()
         self.emit("exit_complete", None)
         if self.hwnd:
@@ -419,6 +449,10 @@ def run_background_app(dry_run: bool, show_event: int) -> None:
     app.create()
     message = core.MSG()
     while core.user32.GetMessageW(ctypes.byref(message), None, 0, 0) > 0:
+        window = app.settings_window
+        if (window is not None and window.hwnd
+                and core.user32.IsDialogMessageW(window.hwnd, ctypes.byref(message))):
+            continue
         core.user32.TranslateMessage(ctypes.byref(message))
         core.user32.DispatchMessageW(ctypes.byref(message))
 
