@@ -2,11 +2,13 @@
 
 一个原生 Windows 贴边睡眠开关：滑块拖到右侧后进入 3 秒倒计时，倒计时期间按空格键即可取消。
 
-当前版本：`v1.3.0`
+当前版本：`v1.4.0`
 
 ## 功能
 
-- 透明高精度滑动开关，默认嵌入在任务栏右下角日期上方、时间左侧（左对齐日期、上下对齐时间）。
+- 透明高精度滑动开关，默认嵌入在任务栏右下角日期上方、时间左侧：开关左边缘与日期文字左边缘对齐，垂直中心与顶部时间文字对齐（按任务栏实际渲染的像素测量，不是估算）。
+- 开关与右键菜单全部按显示器 DPI 缩放，在 100% 1080p、150% / 200% 4K 显示器上保持一致的物理大小。
+- 右键菜单为自绘分层窗口：圆角、勾选状态、悬停高亮，跟随系统深/浅色主题。
 - 支持右键菜单切换「嵌入任务栏时间区域」；取消嵌入并解锁后可自由拖动位置。
 - 拖到右侧或连续双击右侧 `Ctrl` 键后倒计时 3 秒，期间按空格键取消。
 - 播放器或游戏进入真正的全屏状态时自动隐藏，退出全屏后恢复。
@@ -19,7 +21,7 @@
 
 ## 运行
 
-直接运行 Release 中的 `sleep_slider-v1.3.0-windows-x64.exe`（或解压便携包 `sleep_slider-v1.3.0-windows-x64-portable.zip` 后运行其中的 `sleep_slider_win11_native.exe`）。程序没有主界面窗口，启动后会默认嵌入在任务栏右下角日期上方、时间左侧，并在通知区域驻留。
+直接运行 Release 中的 `sleep_slider-v1.4.0-windows-x64.exe`（或解压便携包 `sleep_slider-v1.4.0-windows-x64-portable.zip` 后运行其中的 `sleep_slider_win11_native.exe`）。程序没有主界面窗口，启动后会默认嵌入在任务栏右下角日期上方、时间左侧，并在通知区域驻留。
 
 右键浮层或托盘图标可以：
 
@@ -29,14 +31,18 @@
 4. 切换 `0.5倍` / `1倍` 显示尺寸；
 5. 退出程序。
 
+菜单可以用鼠标点击，也可以用 `↑` / `↓` 加 `Enter` 操作，按 `Esc`、在菜单外点击或右键都会关闭。
+
+如果没有历史配置，程序首次启动会自动嵌入在任务栏时间区域（`0.5倍` 且锁定）；之后的缩放档位、位置、嵌入模式和锁定状态会随本机设置一起记忆。
+
 如果没有历史配置，程序首次启动会自动嵌入在任务栏时间区域（`0.5倍` 且锁定）；之后的缩放档位、位置、嵌入模式和锁定状态会随本机设置一起记忆。
 
 位置、嵌入模式和锁定状态保存在当前 Windows 用户的 `%LOCALAPPDATA%\SleepSlider\settings.json`。换到另一台电脑首次运行时，程序会自动创建该文件；从 `v1.2.0` 升级时若已有旧版 `settings.json`，程序会自动沿用旧配置并在首次保存时补全 `dock_to_clock` 字段（默认开启嵌入，如需恢复自由拖动可在右键菜单取消勾选「嵌入任务栏时间区域」）。
 
 ## 下载
 
-- [下载 v1.3.0 Windows 单文件 EXE](https://github.com/ghostltx/sleep_slider/releases/download/v1.3.0/sleep_slider-v1.3.0-windows-x64.exe)
-- [下载 v1.3.0 Windows 便携版 ZIP](https://github.com/ghostltx/sleep_slider/releases/download/v1.3.0/sleep_slider-v1.3.0-windows-x64-portable.zip)
+- [下载 v1.4.0 Windows 单文件 EXE](https://github.com/ghostltx/sleep_slider/releases/download/v1.4.0/sleep_slider-v1.4.0-windows-x64.exe)
+- [下载 v1.4.0 Windows 便携版 ZIP](https://github.com/ghostltx/sleep_slider/releases/download/v1.4.0/sleep_slider-v1.4.0-windows-x64-portable.zip)
 - [查看所有版本](https://github.com/ghostltx/sleep_slider/releases)
 
 ## 从源码构建
@@ -64,7 +70,8 @@ python work/sleep_slider_app.py --dry-run
 
 ```text
 work/sleep_slider_app.py       # 托盘驻留与单实例入口
-work/sleep_slider_alpha.py     # 原生透明浮层、拖动和倒计时逻辑
+work/sleep_slider_alpha.py     # 原生透明浮层、拖动、倒计时与任务栏对齐
+work/sleep_slider_menu.py      # 按 DPI 缩放的自绘右键菜单
 outputs/download.png           # 透明绿色开关图标源
 work/sleep_slider_download.ico # 多尺寸 EXE 图标
 ```

@@ -15,25 +15,44 @@ from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
 APP_NAME = "Sleep Slider"
 CLASS_NAME = "SleepSliderAlphaWindow"
-# Compact presentation: the original control was 70x46 logical pixels.  Keep
-# all interaction geometry in the same coordinate system so dragging and hit
-# testing shrink together with the rendered artwork.
+# The control is authored at 96 DPI in logical pixels (70x46).  Every metric is
+# multiplied by the size option (0.5 / 1.0) *and* by the monitor DPI factor, so
+# the switch keeps the same physical size next to the taskbar clock on a 100%
+# 1080p panel and on a 150% / 200% 4K panel.  Interaction geometry uses the same
+# numbers as the artwork, so dragging and hit testing follow the rendering.
+BASE_PANEL_WIDTH = 70
+BASE_PANEL_HEIGHT = 46
+BASE_TRACK_LEFT = 10
+BASE_TRACK_WIDTH = 50
+BASE_TRACK_HEIGHT = 22
+BASE_TRACK_TOP = 10
+BASE_BAR_HEIGHT = 2
+BASE_THUMB_INSET = 4
+BASE_AURA_EXPAND = 5
+BASE_AURA_TOP_GAP = 7
+BASE_AURA_BOTTOM_GAP = 8
+BASE_AURA_TRACK_BOTTOM = 6
+BASE_AURA_BLUR = 1.9
+BASE_SHADOW_BLUR = 1.1
+BASE_COUNTDOWN_GAP = 4
+
 UI_SCALE = 0.5
-PANEL_WIDTH = round(70 * UI_SCALE)
-PANEL_HEIGHT = round(46 * UI_SCALE)
-TRACK_LEFT = round(10 * UI_SCALE)
-TRACK_WIDTH = round(50 * UI_SCALE)
-TRACK_HEIGHT = round(22 * UI_SCALE)
-TRACK_TOP = round(10 * UI_SCALE)
-BAR_HEIGHT = max(1, round(2 * UI_SCALE))
-THUMB_INSET = max(1, round(4 * UI_SCALE))
-AURA_EXPAND = max(1, round(5 * UI_SCALE))
-AURA_TOP_GAP = max(1, round(7 * UI_SCALE))
-AURA_BOTTOM_GAP = max(1, round(8 * UI_SCALE))
-AURA_TRACK_BOTTOM = max(1, round(6 * UI_SCALE))
-AURA_BLUR = 1.9 * UI_SCALE
-SHADOW_BLUR = 1.1 * UI_SCALE
-COUNTDOWN_GAP = max(1, round(4 * UI_SCALE))
+DPI_SCALE = 1.0
+PANEL_WIDTH = round(BASE_PANEL_WIDTH * UI_SCALE)
+PANEL_HEIGHT = round(BASE_PANEL_HEIGHT * UI_SCALE)
+TRACK_LEFT = round(BASE_TRACK_LEFT * UI_SCALE)
+TRACK_WIDTH = round(BASE_TRACK_WIDTH * UI_SCALE)
+TRACK_HEIGHT = round(BASE_TRACK_HEIGHT * UI_SCALE)
+TRACK_TOP = round(BASE_TRACK_TOP * UI_SCALE)
+BAR_HEIGHT = max(1, round(BASE_BAR_HEIGHT * UI_SCALE))
+THUMB_INSET = max(1, round(BASE_THUMB_INSET * UI_SCALE))
+AURA_EXPAND = max(1, round(BASE_AURA_EXPAND * UI_SCALE))
+AURA_TOP_GAP = max(1, round(BASE_AURA_TOP_GAP * UI_SCALE))
+AURA_BOTTOM_GAP = max(1, round(BASE_AURA_BOTTOM_GAP * UI_SCALE))
+AURA_TRACK_BOTTOM = max(1, round(BASE_AURA_TRACK_BOTTOM * UI_SCALE))
+AURA_BLUR = BASE_AURA_BLUR * UI_SCALE
+SHADOW_BLUR = BASE_SHADOW_BLUR * UI_SCALE
+COUNTDOWN_GAP = max(1, round(BASE_COUNTDOWN_GAP * UI_SCALE))
 RENDER_SCALE = 8
 COUNTDOWN_SECONDS = 3.0
 TRIGGER_PROGRESS = 0.88
@@ -49,29 +68,46 @@ SETTINGS_FILE = (Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "
                  / "SleepSlider" / "settings.json")
 
 
-def set_ui_scale(scale: float) -> float:
-    """Apply one of the supported compact/full control sizes."""
-    global UI_SCALE, PANEL_WIDTH, PANEL_HEIGHT
+def apply_metrics(ui_scale: float, dpi_scale: float) -> None:
+    """Rebuild every pixel metric from the size option and the monitor DPI."""
+    global UI_SCALE, DPI_SCALE, PANEL_WIDTH, PANEL_HEIGHT
     global TRACK_LEFT, TRACK_WIDTH, TRACK_HEIGHT, TRACK_TOP, BAR_HEIGHT
     global THUMB_INSET, AURA_EXPAND, AURA_TOP_GAP, AURA_BOTTOM_GAP
     global AURA_TRACK_BOTTOM, AURA_BLUR, SHADOW_BLUR, COUNTDOWN_GAP
-    UI_SCALE = 0.5 if float(scale) < 0.75 else 1.0
-    PANEL_WIDTH = round(70 * UI_SCALE)
-    PANEL_HEIGHT = round(46 * UI_SCALE)
-    TRACK_LEFT = round(10 * UI_SCALE)
-    TRACK_WIDTH = round(50 * UI_SCALE)
-    TRACK_HEIGHT = round(22 * UI_SCALE)
-    TRACK_TOP = round(10 * UI_SCALE)
-    BAR_HEIGHT = max(1, round(2 * UI_SCALE))
-    THUMB_INSET = max(1, round(4 * UI_SCALE))
-    AURA_EXPAND = max(1, round(5 * UI_SCALE))
-    AURA_TOP_GAP = max(1, round(7 * UI_SCALE))
-    AURA_BOTTOM_GAP = max(1, round(8 * UI_SCALE))
-    AURA_TRACK_BOTTOM = max(1, round(6 * UI_SCALE))
-    AURA_BLUR = 1.9 * UI_SCALE
-    SHADOW_BLUR = 1.1 * UI_SCALE
-    COUNTDOWN_GAP = max(1, round(4 * UI_SCALE))
+    UI_SCALE = 0.5 if float(ui_scale) < 0.75 else 1.0
+    DPI_SCALE = max(0.5, min(4.0, float(dpi_scale)))
+    s = UI_SCALE * DPI_SCALE
+    PANEL_WIDTH = max(6, round(BASE_PANEL_WIDTH * s))
+    PANEL_HEIGHT = max(4, round(BASE_PANEL_HEIGHT * s))
+    TRACK_LEFT = round(BASE_TRACK_LEFT * s)
+    TRACK_WIDTH = max(3, round(BASE_TRACK_WIDTH * s))
+    TRACK_HEIGHT = max(2, round(BASE_TRACK_HEIGHT * s))
+    TRACK_TOP = round(BASE_TRACK_TOP * s)
+    BAR_HEIGHT = max(1, round(BASE_BAR_HEIGHT * s))
+    THUMB_INSET = max(1, round(BASE_THUMB_INSET * s))
+    AURA_EXPAND = max(1, round(BASE_AURA_EXPAND * s))
+    AURA_TOP_GAP = max(1, round(BASE_AURA_TOP_GAP * s))
+    AURA_BOTTOM_GAP = max(1, round(BASE_AURA_BOTTOM_GAP * s))
+    AURA_TRACK_BOTTOM = max(1, round(BASE_AURA_TRACK_BOTTOM * s))
+    AURA_BLUR = BASE_AURA_BLUR * s
+    SHADOW_BLUR = BASE_SHADOW_BLUR * s
+    COUNTDOWN_GAP = max(1, round(BASE_COUNTDOWN_GAP * s))
+
+
+def set_ui_scale(scale: float) -> float:
+    """Apply one of the supported compact/full control sizes."""
+    apply_metrics(scale, DPI_SCALE)
     return UI_SCALE
+
+
+def set_dpi_scale(dpi_scale: float) -> float:
+    """Apply the current monitor DPI factor without changing the size option."""
+    apply_metrics(UI_SCALE, dpi_scale)
+    return DPI_SCALE
+
+
+def scale_for_dpi(dpi: int) -> float:
+    return max(0.5, min(4.0, (dpi or 96) / 96.0))
 
 
 def load_settings() -> dict:
@@ -130,6 +166,7 @@ TPM_RETURNCMD = 0x0100
 TPM_RIGHTBUTTON = 0x0002
 ID_LOCK = 1000
 ID_CLOSE = 1001
+SEPARATOR = "sep"
 MONITOR_DEFAULTTONEAREST = 2
 
 
@@ -271,9 +308,47 @@ def configure_api() -> None:
     gdi32.DeleteObject.restype = wintypes.BOOL
     gdi32.DeleteDC.argtypes = (wintypes.HDC,)
     gdi32.DeleteDC.restype = wintypes.BOOL
+    gdi32.CreateCompatibleBitmap.argtypes = (wintypes.HDC, ctypes.c_int, ctypes.c_int)
+    gdi32.CreateCompatibleBitmap.restype = wintypes.HBITMAP
+    gdi32.GetDIBits.argtypes = (wintypes.HDC, wintypes.HBITMAP, wintypes.UINT,
+                                wintypes.UINT, ctypes.c_void_p,
+                                ctypes.POINTER(BITMAPINFO), wintypes.UINT)
+    gdi32.GetDIBits.restype = ctypes.c_int
+    user32.PrintWindow.argtypes = (wintypes.HWND, wintypes.HDC, wintypes.UINT)
+    user32.PrintWindow.restype = wintypes.BOOL
+    user32.MonitorFromPoint.argtypes = (POINT, wintypes.DWORD)
+    user32.MonitorFromPoint.restype = wintypes.HMONITOR
+    user32.GetDpiForWindow.argtypes = (wintypes.HWND,)
+    user32.GetDpiForWindow.restype = wintypes.UINT
+    user32.SetCapture.argtypes = (wintypes.HWND,)
+    user32.SetCapture.restype = wintypes.HWND
+    user32.ReleaseCapture.argtypes = ()
+    user32.ReleaseCapture.restype = wintypes.BOOL
+    user32.SetForegroundWindow.argtypes = (wintypes.HWND,)
+    user32.SetForegroundWindow.restype = wintypes.BOOL
+    user32.PostMessageW.argtypes = (wintypes.HWND, wintypes.UINT,
+                                    wintypes.WPARAM, wintypes.LPARAM)
+    user32.PostMessageW.restype = wintypes.BOOL
+    user32.DestroyWindow.argtypes = (wintypes.HWND,)
+    user32.DestroyWindow.restype = wintypes.BOOL
+    user32.TranslateMessage.argtypes = (ctypes.POINTER(MSG),)
+    user32.TranslateMessage.restype = wintypes.BOOL
+    user32.DispatchMessageW.argtypes = (ctypes.POINTER(MSG),)
+    user32.DispatchMessageW.restype = LRESULT
+    user32.LoadCursorW.argtypes = (wintypes.HINSTANCE, ctypes.c_void_p)
+    user32.LoadCursorW.restype = wintypes.HANDLE
 
 
 def configure_win32() -> None:
+    """Opt into per-monitor v2 DPI awareness so rects are true physical pixels."""
+    try:
+        user32.SetProcessDpiAwarenessContext.argtypes = (ctypes.c_void_p,)
+        user32.SetProcessDpiAwarenessContext.restype = wintypes.BOOL
+        # DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 == -4
+        if user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4)):
+            return
+    except Exception:
+        pass
     try:
         ctypes.windll.shcore.SetProcessDpiAwareness(2)
     except Exception:
@@ -341,6 +416,198 @@ def taskbar_clock_rect(taskbar_hwnd: int) -> RECT | None:
     return None
 
 
+CLOCK_GEOMETRY_CACHE: dict[int, dict] = {}
+# The taskbar date string changes at most once a day, so re-reading the clock
+# costs a PrintWindow round trip only a few times per hour.
+CLOCK_REFRESH_SECONDS = 300.0
+
+
+def print_window_image(hwnd: int) -> tuple[Image.Image, RECT] | None:
+    """Render a window into an RGBA image; independent of what is on screen."""
+    if not hwnd:
+        return None
+    rect = RECT()
+    if not user32.GetWindowRect(hwnd, ctypes.byref(rect)):
+        return None
+    width, height = rect.right - rect.left, rect.bottom - rect.top
+    if width <= 0 or height <= 0:
+        return None
+    screen_dc = user32.GetDC(None)
+    memory_dc = gdi32.CreateCompatibleDC(screen_dc)
+    bitmap = gdi32.CreateCompatibleBitmap(screen_dc, width, height)
+    previous = gdi32.SelectObject(memory_dc, bitmap)
+    try:
+        # PW_RENDERFULLCONTENT: Windows 11 draws the tray clock through XAML, so a
+        # plain WM_PRINT based capture comes back empty.
+        user32.PrintWindow(hwnd, memory_dc, 2)
+        info = BITMAPINFO()
+        info.bmiHeader.biSize = ctypes.sizeof(BITMAPINFOHEADER)
+        info.bmiHeader.biWidth = width
+        info.bmiHeader.biHeight = -height
+        info.bmiHeader.biPlanes = 1
+        info.bmiHeader.biBitCount = 32
+        buffer = ctypes.create_string_buffer(max(4, width * height * 4))
+        if not gdi32.GetDIBits(memory_dc, bitmap, 0, height, buffer,
+                               ctypes.byref(info), 0):
+            return None
+        image = Image.frombuffer("RGBA", (width, height), buffer.raw,
+                                 "raw", "BGRA", 0, 1)
+        return image, rect
+    finally:
+        gdi32.SelectObject(memory_dc, previous)
+        gdi32.DeleteObject(bitmap)
+        gdi32.DeleteDC(memory_dc)
+        user32.ReleaseDC(None, screen_dc)
+
+
+def text_mask(image: Image.Image) -> list[list[bool]]:
+    """Threshold each scan line against its own background colour."""
+    width, height = image.size
+    pixels = image.load()
+    luminance = [[0.299 * pixels[x, y][0] + 0.587 * pixels[x, y][1]
+                  + 0.114 * pixels[x, y][2] for x in range(width)]
+                 for y in range(height)]
+    mask = []
+    for y in range(height):
+        row = sorted(luminance[y])
+        background = row[width // 2]
+        mask.append([abs(value - background) > 32 for value in luminance[y]])
+    return mask
+
+
+def text_components(mask: list[list[bool]], width: int, height: int,
+                    min_pixels: int = 6) -> list[tuple[int, int, int, int]]:
+    """8-connected components, small enough for a taskbar sized strip."""
+    seen = [[False] * width for _ in range(height)]
+    found = []
+    for y in range(height):
+        for x in range(width):
+            if not mask[y][x] or seen[y][x]:
+                continue
+            stack = [(x, y)]
+            seen[y][x] = True
+            left = right = x
+            top = bottom = y
+            count = 0
+            while stack:
+                cx, cy = stack.pop()
+                count += 1
+                left = min(left, cx)
+                right = max(right, cx)
+                top = min(top, cy)
+                bottom = max(bottom, cy)
+                for nx in (cx - 1, cx, cx + 1):
+                    for ny in (cy - 1, cy, cy + 1):
+                        if (0 <= nx < width and 0 <= ny < height
+                                and mask[ny][nx] and not seen[ny][nx]):
+                            seen[ny][nx] = True
+                            stack.append((nx, ny))
+            if count >= min_pixels:
+                found.append((left, top, right, bottom))
+    return found
+
+
+def group_text_lines(components: list[tuple[int, int, int, int]],
+                     tolerance: float) -> list[list[tuple[int, int, int, int]]]:
+    """Group glyph boxes into text lines by vertical centre."""
+    lines: list[dict] = []
+    for component in sorted(components, key=lambda c: (c[1] + c[3]) / 2):
+        centre = (component[1] + component[3]) / 2
+        for line in lines:
+            if abs(line["centre"] - centre) <= tolerance:
+                line["components"].append(component)
+                line["centre"] = sum((c[1] + c[3]) / 2
+                                     for c in line["components"]) / len(line["components"])
+                break
+        else:
+            lines.append({"centre": centre, "components": [component]})
+    return [line["components"] for line in lines]
+
+
+def cluster_horizontally(components: list[tuple[int, int, int, int]],
+                         gap: int) -> list[dict]:
+    """Split one text line into horizontal runs separated by a wide gap."""
+    clusters: list[dict] = []
+    for component in sorted(components):
+        if clusters and component[0] - clusters[-1]["right"] <= gap:
+            cluster = clusters[-1]
+            cluster["right"] = max(cluster["right"], component[2])
+            cluster["top"] = min(cluster["top"], component[1])
+            cluster["bottom"] = max(cluster["bottom"], component[3])
+        else:
+            clusters.append({"left": component[0], "right": component[2],
+                             "top": component[1], "bottom": component[3]})
+    return clusters
+
+
+def measure_clock_text(taskbar_hwnd: int) -> dict | None:
+    """Locate the date line's left edge and the time line's centre, in screen px."""
+    captured = print_window_image(taskbar_hwnd)
+    if captured is None:
+        return None
+    image, rect = captured
+    scale = scale_for_dpi(window_dpi(taskbar_hwnd))
+    region_left = max(0, image.width - int(230 * scale))
+    crop = image.crop((region_left, 0, image.width, image.height))
+    width, height = crop.size
+    mask = text_mask(crop)
+    components = text_components(mask, width, height)
+    if not components:
+        return None
+    clusters: list[dict] = []
+    for line in group_text_lines(components, max(2.0, 5 * scale)):
+        clusters.extend(cluster_horizontally(line, max(4, round(8 * scale))))
+    if not clusters:
+        return None
+    # The date is the bottom line of the clock and the widest text run there.
+    lower_half = [c for c in clusters if c["bottom"] >= height * 0.55]
+    date = max(lower_half or clusters, key=lambda c: c["right"] - c["left"])
+    date_width = date["right"] - date["left"]
+    if date_width < round(24 * scale):
+        return None
+    date_centre = (date["left"] + date["right"]) / 2
+    above = [c for c in clusters
+             if c["bottom"] <= date["top"] + 1
+             and c["left"] < date["right"] and c["right"] > date["left"]
+             and (c["right"] - c["left"]) < date_width]
+    if not above:
+        return None
+    clock_line = min(above, key=lambda c: abs((c["left"] + c["right"]) / 2 - date_centre))
+    line_height = clock_line["bottom"] - clock_line["top"]
+    if line_height < round(5 * scale) or line_height > round(30 * scale):
+        return None
+    return {
+        "date_left": rect.left + region_left + date["left"],
+        "date_right": rect.left + region_left + date["right"],
+        "date_top": rect.top + date["top"],
+        "date_bottom": rect.top + date["bottom"],
+        "time_top": rect.top + clock_line["top"],
+        "time_bottom": rect.top + clock_line["bottom"],
+        "time_center": rect.top + (clock_line["top"] + clock_line["bottom"]) / 2,
+        "taskbar": (rect.left, rect.top, rect.right, rect.bottom),
+        "measured": time.monotonic(),
+    }
+
+
+def clock_text_geometry(taskbar_hwnd: int, force: bool = False) -> dict | None:
+    """Cached clock text geometry; refreshed when the taskbar moves or time passes."""
+    key = int(taskbar_hwnd or 0)
+    cached = CLOCK_GEOMETRY_CACHE.get(key)
+    rect = taskbar_rect()
+    current = (rect.left, rect.top, rect.right, rect.bottom) if rect else None
+    if cached and not force:
+        fresh = time.monotonic() - cached.get("measured", 0.0) < CLOCK_REFRESH_SECONDS
+        if fresh and cached.get("taskbar") == current:
+            return cached
+    measured = measure_clock_text(taskbar_hwnd)
+    if measured is not None:
+        CLOCK_GEOMETRY_CACHE[key] = measured
+        return measured
+    if cached and cached.get("taskbar") == current:
+        return cached
+    return None
+
+
 def low_word_signed(value: int) -> int:
     return ctypes.c_short(value & 0xFFFF).value
 
@@ -399,27 +666,32 @@ class AlphaSleepSlider:
         # because clicking it may raise it above an unrelated tool window.
         self.last_topmost_enforce = 0.0
         self.last_dock_sync = 0.0
+        self.last_dpi_check = 0.0
         self.taskbar_hwnd = 0
         self.hidden_for_fullscreen = False
 
     def clock_dock_position(self) -> tuple[int, int] | None:
-        """Compute (x, y) aligned to the left of the taskbar date & level with the time row."""
+        """Left edge on the date line, vertical centre on the time line."""
         if not self.taskbar_hwnd:
             self.taskbar_hwnd = user32.FindWindowW("Shell_TrayWnd", None)
-        clock = taskbar_clock_rect(self.taskbar_hwnd)
-        if clock is None:
-            return None
-        dpi_scale = window_dpi(self.taskbar_hwnd) / 96.0
-        # Left-align with the date line (which starts near clock.left + small inner padding),
-        # and vertically align with the top/time row inside the 2-line taskbar clock.
-        track_left_inset = TRACK_LEFT
-        date_left = clock.left + round(4 * dpi_scale)
-        x = date_left - track_left_inset
-        clock_height = clock.bottom - clock.top
-        time_row_center_y = clock.top + round(clock_height * 0.30)
         track_center_offset = TRACK_TOP + TRACK_HEIGHT / 2
-        y = round(time_row_center_y - track_center_offset)
-        return (x, y)
+        clock = clock_text_geometry(self.taskbar_hwnd)
+        if clock is not None:
+            # The switch's track starts exactly where the date text starts...
+            x = int(round(clock["date_left"] - TRACK_LEFT))
+            # ...and sits level with the time line above the date.
+            y = int(round(clock["time_center"] - track_center_offset))
+            return (x, y)
+        # Fallback for shells where the clock text cannot be read: keep the old
+        # estimate so the switch still lands next to the clock.
+        fallback = taskbar_clock_rect(self.taskbar_hwnd)
+        if fallback is None:
+            return None
+        dpi_scale = scale_for_dpi(window_dpi(self.taskbar_hwnd))
+        date_left = fallback.left + round(4 * dpi_scale)
+        clock_height = fallback.bottom - fallback.top
+        time_row_center_y = fallback.top + round(clock_height * 0.30)
+        return (int(date_left - TRACK_LEFT), int(round(time_row_center_y - track_center_offset)))
 
     def sync_dock_position(self, force: bool = False) -> None:
         if not self.dock_to_clock or self.dragging_window or not self.hwnd:
@@ -433,16 +705,39 @@ class AlphaSleepSlider:
             return
         rect = RECT()
         if user32.GetWindowRect(self.hwnd, ctypes.byref(rect)):
-            if rect.left == target[0] and rect.top == target[1]:
+            if (rect.left == target[0] and rect.top == target[1]
+                    and rect.right - rect.left == PANEL_WIDTH
+                    and rect.bottom - rect.top == PANEL_HEIGHT):
                 return
         user32.SetWindowPos(
-            self.hwnd, None, target[0], target[1], 0, 0,
-            SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+            self.hwnd, None, target[0], target[1], PANEL_WIDTH, PANEL_HEIGHT,
+            SWP_NOZORDER | SWP_NOACTIVATE,
         )
+
+    def sync_dpi(self, force: bool = False) -> bool:
+        """Rescale the artwork when the taskbar DPI or the window DPI changes."""
+        now = time.monotonic()
+        if not force and now - self.last_dpi_check < 1.0:
+            return False
+        self.last_dpi_check = now
+        dpi = window_dpi(self.taskbar_hwnd or self.hwnd)
+        wanted = scale_for_dpi(dpi)
+        if not force and abs(wanted - DPI_SCALE) < 0.01:
+            return False
+        set_dpi_scale(wanted)
+        if self.hwnd:
+            user32.SetWindowPos(self.hwnd, None, 0, 0, PANEL_WIDTH, PANEL_HEIGHT,
+                                SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE)
+            if self.dock_to_clock:
+                self.sync_dock_position(force=True)
+            self.draw()
+        return True
 
     def create(self) -> None:
         rect = taskbar_rect()
         self.taskbar_hwnd = user32.FindWindowW("Shell_TrayWnd", None)
+        # Size the artwork for this monitor before measuring where to dock.
+        set_dpi_scale(scale_for_dpi(window_dpi(self.taskbar_hwnd)))
         docked = self.clock_dock_position() if self.dock_to_clock else None
         if docked is not None:
             x, y = docked
@@ -701,6 +996,7 @@ class AlphaSleepSlider:
     def tick(self) -> None:
         self.sync_fullscreen_visibility()
         if not self.hidden_for_fullscreen:
+            self.sync_dpi()
             self.sync_dock_position()
             self.ensure_above_taskbar()
         if self.countdown_started is not None:
@@ -737,18 +1033,24 @@ class AlphaSleepSlider:
             self.spring_started = None
             self.draw()
 
+    def menu_items(self) -> list[tuple]:
+        """Items shared by the overlay and the tray icon."""
+        return [
+            ("锁定位置", ID_LOCK, self.locked),
+            (SEPARATOR,),
+            ("关闭睡眠开关", ID_CLOSE, False),
+        ]
+
     def show_menu(self) -> None:
         if self.countdown_started is not None:
             return
-        menu = user32.CreatePopupMenu()
-        lock_flags = MF_STRING | (MF_CHECKED if self.locked else 0)
-        user32.AppendMenuW(menu, lock_flags, ID_LOCK, "锁定位置")
-        user32.AppendMenuW(menu, MF_SEPARATOR, 0, None)
-        user32.AppendMenuW(menu, MF_STRING, ID_CLOSE, "关闭睡眠开关")
+        from sleep_slider_menu import PopupMenu
+
         cursor = screen_cursor()
-        command = user32.TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON,
-                                        cursor.x, cursor.y, 0, self.hwnd, None)
-        user32.DestroyMenu(menu)
+        command = PopupMenu(self.hwnd).show(cursor.x, cursor.y, self.menu_items())
+        self.on_menu_command(command)
+
+    def on_menu_command(self, command: int) -> None:
         if command == ID_LOCK:
             self.locked = not self.locked
             self.draw()
@@ -758,39 +1060,7 @@ class AlphaSleepSlider:
 
     def draw(self, countdown_frac: float | None = None) -> None:
         image = self.render_switch(self.progress, countdown_frac, self.locked)
-        raw = self.premultiplied_bgra(image)
-        info = BITMAPINFO()
-        info.bmiHeader.biSize = ctypes.sizeof(BITMAPINFOHEADER)
-        info.bmiHeader.biWidth = PANEL_WIDTH
-        info.bmiHeader.biHeight = -PANEL_HEIGHT
-        info.bmiHeader.biPlanes = 1
-        info.bmiHeader.biBitCount = 32
-        info.bmiHeader.biCompression = BI_RGB
-        screen_dc = user32.GetDC(None)
-        memory_dc = gdi32.CreateCompatibleDC(screen_dc)
-        bits = ctypes.c_void_p()
-        bitmap = gdi32.CreateDIBSection(screen_dc, ctypes.byref(info), DIB_RGB_COLORS,
-                                        ctypes.byref(bits), None, 0)
-        if not bitmap or not bits:
-            raise ctypes.WinError()
-        old_bitmap = gdi32.SelectObject(memory_dc, bitmap)
-        try:
-            ctypes.memmove(bits, raw, len(raw))
-            rect = RECT()
-            user32.GetWindowRect(self.hwnd, ctypes.byref(rect))
-            destination = POINT(rect.left, rect.top)
-            source = POINT(0, 0)
-            size = SIZE(PANEL_WIDTH, PANEL_HEIGHT)
-            blend = BLENDFUNCTION(AC_SRC_OVER, 0, 255, AC_SRC_ALPHA)
-            if not user32.UpdateLayeredWindow(self.hwnd, screen_dc, ctypes.byref(destination),
-                                               ctypes.byref(size), memory_dc, ctypes.byref(source),
-                                               0, ctypes.byref(blend), ULW_ALPHA):
-                raise ctypes.WinError()
-        finally:
-            gdi32.SelectObject(memory_dc, old_bitmap)
-            gdi32.DeleteObject(bitmap)
-            gdi32.DeleteDC(memory_dc)
-            user32.ReleaseDC(None, screen_dc)
+        update_layered_window(self.hwnd, image)
 
     @staticmethod
     def premultiplied_bgra(image: Image.Image) -> bytes:
@@ -872,6 +1142,46 @@ class AlphaSleepSlider:
                 draw.rounded_rectangle((bar_left, bar_top, fill_right, bar_bottom),
                                        radius=s, fill=(255, 140, 0, 255))
         return image.resize((PANEL_WIDTH, PANEL_HEIGHT), Image.Resampling.LANCZOS)
+
+
+def update_layered_window(hwnd: int, image: Image.Image) -> None:
+    """Blit an RGBA image onto a layered window with per-pixel alpha."""
+    if not hwnd:
+        return
+    width, height = image.size
+    raw = AlphaSleepSlider.premultiplied_bgra(image)
+    info = BITMAPINFO()
+    info.bmiHeader.biSize = ctypes.sizeof(BITMAPINFOHEADER)
+    info.bmiHeader.biWidth = width
+    info.bmiHeader.biHeight = -height
+    info.bmiHeader.biPlanes = 1
+    info.bmiHeader.biBitCount = 32
+    info.bmiHeader.biCompression = BI_RGB
+    screen_dc = user32.GetDC(None)
+    memory_dc = gdi32.CreateCompatibleDC(screen_dc)
+    bits = ctypes.c_void_p()
+    bitmap = gdi32.CreateDIBSection(screen_dc, ctypes.byref(info), DIB_RGB_COLORS,
+                                    ctypes.byref(bits), None, 0)
+    if not bitmap or not bits:
+        raise ctypes.WinError()
+    previous = gdi32.SelectObject(memory_dc, bitmap)
+    try:
+        ctypes.memmove(bits, raw, len(raw))
+        rect = RECT()
+        user32.GetWindowRect(hwnd, ctypes.byref(rect))
+        destination = POINT(rect.left, rect.top)
+        source = POINT(0, 0)
+        size = SIZE(width, height)
+        blend = BLENDFUNCTION(AC_SRC_OVER, 0, 255, AC_SRC_ALPHA)
+        if not user32.UpdateLayeredWindow(hwnd, screen_dc, ctypes.byref(destination),
+                                          ctypes.byref(size), memory_dc, ctypes.byref(source),
+                                          0, ctypes.byref(blend), ULW_ALPHA):
+            raise ctypes.WinError()
+    finally:
+        gdi32.SelectObject(memory_dc, previous)
+        gdi32.DeleteObject(bitmap)
+        gdi32.DeleteDC(memory_dc)
+        user32.ReleaseDC(None, screen_dc)
 
 
 @WNDPROC

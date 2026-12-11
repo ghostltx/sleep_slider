@@ -306,20 +306,21 @@ class IntegratedSlider(core.AlphaSleepSlider):
         super().tick()
         self.report_state()
 
+    def menu_items(self) -> list[tuple]:
+        """Full menu used by the tray icon and the overlay."""
+        return [
+            ("显示桌面睡眠开关", ID_TRAY_TOGGLE, self.user_visible),
+            ("锁定位置", ID_TRAY_LOCK, self.locked),
+            ("嵌入任务栏时间区域", ID_TRAY_DOCK_CLOCK, self.dock_to_clock),
+            ("0.5倍", ID_TRAY_SCALE_HALF, core.UI_SCALE < 0.75),
+            ("1倍", ID_TRAY_SCALE_FULL, core.UI_SCALE >= 0.75),
+            (core.SEPARATOR,),
+            ("退出程序", ID_TRAY_EXIT, False),
+        ]
+
     def show_tray_menu(self) -> None:
-        menu = core.user32.CreatePopupMenu()
-        toggle_flags = core.MF_STRING | (core.MF_CHECKED if self.user_visible else 0)
-        lock_flags = core.MF_STRING | (core.MF_CHECKED if self.locked else 0)
-        dock_flags = core.MF_STRING | (core.MF_CHECKED if self.dock_to_clock else 0)
-        half_flags = core.MF_STRING | (core.MF_CHECKED if core.UI_SCALE < 0.75 else 0)
-        full_flags = core.MF_STRING | (core.MF_CHECKED if core.UI_SCALE >= 0.75 else 0)
-        core.user32.AppendMenuW(menu, toggle_flags, ID_TRAY_TOGGLE, "显示桌面睡眠开关")
-        core.user32.AppendMenuW(menu, lock_flags, ID_TRAY_LOCK, "锁定位置")
-        core.user32.AppendMenuW(menu, dock_flags, ID_TRAY_DOCK_CLOCK, "嵌入任务栏时间区域")
-        core.user32.AppendMenuW(menu, half_flags, ID_TRAY_SCALE_HALF, "0.5倍")
-        core.user32.AppendMenuW(menu, full_flags, ID_TRAY_SCALE_FULL, "1倍")
-        core.user32.AppendMenuW(menu, core.MF_SEPARATOR, 0, None)
-        core.user32.AppendMenuW(menu, core.MF_STRING, ID_TRAY_EXIT, "退出程序")
+        from sleep_slider_menu import PopupMenu
+
         cursor = core.screen_cursor()
         # The switch itself can sit inside the taskbar (for example after being
         # dragged there). Keep the menu's bottom edge above the reserved taskbar
@@ -337,27 +338,24 @@ class IntegratedSlider(core.AlphaSleepSlider):
             if taskbar:
                 anchor_y = min(anchor_y, taskbar.top - 4)
         self.ensure_above_taskbar()
-        core.user32.SetForegroundWindow(self.hwnd)
-        # A native popup inherits the topmost band poorly from this layered
-        # no-activate owner. Temporarily demote the owner so the popup can sit
-        # above it; the normal timer is paused until the menu closes.
+        # A popup inherits the topmost band poorly from this layered no-activate
+        # owner. Temporarily demote the owner so the menu can sit above it; the
+        # topmost watchdog is paused until the menu closes.
         core.user32.SetWindowPos(
             self.hwnd, HWND_NOTOPMOST, 0, 0, 0, 0,
             core.SWP_NOMOVE | core.SWP_NOSIZE | core.SWP_NOACTIVATE,
         )
         self.menu_open = True
         try:
-            command = core.user32.TrackPopupMenu(
-                menu, core.TPM_RETURNCMD | core.TPM_RIGHTBUTTON
-                | TPM_RIGHTALIGN | TPM_BOTTOMALIGN,
-                cursor.x, anchor_y, 0, self.hwnd, None,
-            )
+            command = PopupMenu(self.hwnd).show(cursor.x, anchor_y, self.menu_items())
         finally:
             self.menu_open = False
-            core.user32.DestroyMenu(menu)
             core.user32.PostMessageW(self.hwnd, WM_NULL, 0, 0)
             self.last_topmost_enforce = 0.0
             self.ensure_above_taskbar()
+        self.on_menu_command(command)
+
+    def on_menu_command(self, command: int) -> None:
         if command == ID_TRAY_TOGGLE:
             self.user_visible = not self.user_visible
             self.sync_fullscreen_visibility()
@@ -371,6 +369,7 @@ class IntegratedSlider(core.AlphaSleepSlider):
             self.dock_to_clock = not self.dock_to_clock
             if self.dock_to_clock:
                 self.locked = True
+                self.sync_dpi(force=True)
                 self.sync_dock_position(force=True)
             self.draw()
             self.save_position()
